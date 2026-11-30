@@ -5,9 +5,16 @@ int main(void) {
 
     int leftPaddle = 18;
     int rightPaddle = 18;
+    int ballXCoord = 16;
+    int ballYCoord = 16;
+    int ballXVelo = 1;//higher the velocity, more frequently the ball updates rather than jumping the coordinate, makes the ball look smoother
+    int ballYVelo = 1;
+    uint32_t board[32] = {0}; //an array that represents the board, each position stores 32 bit, each bit represent one led. Just assume we will use white for now
+
+
     rcc_periph_clock_enable(RCC_ADC12); //Enable clock for ADC registers 1 and 2
     rcc_periph_clock_enable(RCC_GPIOC); //Enable clock for GPIO Port C
-     rcc_periph_clock_enable(RCC_GPIOA); //Enable clock for GPIO Port A
+    rcc_periph_clock_enable(RCC_GPIOA); //Enable clock for GPIO Port A
     gpio_mode_setup(GPIOC, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, GPIO2);            //GPIO Port Name, GPIO Mode, GPIO Push Up Pull Down Mode, GPIO Pin Number
     gpio_set_output_options(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_100MHZ, GPIO2);
     gpio_mode_setup(GPIOC, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, GPIO3);
@@ -26,7 +33,7 @@ int main(void) {
     gpio_set_output_options(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_100MHZ, GPIO0);
     gpio_mode_setup(GPIOC, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, GPIO1);
     gpio_set_output_options(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_100MHZ, GPIO1);
-     gpio_mode_setup(GPIOA, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, GPIO0);
+    gpio_mode_setup(GPIOA, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, GPIO0);
     gpio_set_output_options(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_100MHZ, GPIO0);
     gpio_mode_setup(GPIOA, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, GPIO1);
     gpio_set_output_options(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_100MHZ, GPIO1);
@@ -68,6 +75,17 @@ int main(void) {
     return 0;
 }
 
+int touchTopOrBottomWall(){
+    ballYVelo = -ballYVelo;
+}
+
+int touchPaddle(){
+    ballXVelo = -ballXVelo;
+}
+
+int touchSideWall(){
+    //get the game to end or something
+}
 
 int readAnalogStick(int channel){
     uint8_t channelArray[] = {1};  //Define a channel that we want to look at
@@ -129,13 +147,20 @@ int clearBoard(){
 }
 
 int makePaddles(){
-    latch();
     int i;
     for (int i = -2; i < 3; i++){
-        turnWhiteLightOn(1UL << 31,leftPaddle + i);
-        turnWhiteLightOn(1, rightPaddle + i);
+        board[leftPaddle + i - 1] |= 1UL << 31;
+        board[rightPaddle + i] |= 1;
     }
-    unlatch();
+}
+
+uint32_t reverseBits(uint32_t num) {
+    num = (num >> 16) | (num << 16);
+    num = ((num & 0xFF00FF00u) >> 8) | ((num & 0x00FF00FFu) << 8);
+    num = ((num & 0xF0F0F0F0u) >> 4) | ((num & 0x0F0F0F0Fu) << 4);
+    num = ((num & 0xCCCCCCCCu) >> 2) | ((num & 0x33333333u) << 2);
+    num = ((num & 0xAAAAAAAAu) >> 1) | ((num & 0x55555555u) << 1);
+    return num;
 }
 
 //need to do something with the controller
@@ -145,6 +170,7 @@ int updatePaddles(){
 }
 
 int pulses(uint32_t num){
+    num = reverseBits(num);
     while (num != 0){
         if (num % 2 == 0){
             clear();
@@ -154,7 +180,6 @@ int pulses(uint32_t num){
         }
         num = num >> 2;
     }
-
 }
 
 int pickRowThenPulse(uint32_t row, uint32_t num){
@@ -195,62 +220,39 @@ int turnWhiteLightOn(uint32_t num, uint32_t row){
 }
 
 //resets the ball to the middle of the screen
-int setBall(){
-    uint32_t topRow = 0x00030000UL;
-    uint32_t middleRow = 0x00078000UL;
-    uint32_t bottomRow = 0x00030000UL;
-    turnWhiteLightOn(topRow,15)
-    turnWhiteLightOn(middleRow,16)
-    turnWhiteLightOn(bottomRow,17)
-
+int resetBall(){
+    ballXCoord = 15;
+    ballYCoord = 15;
+    updateBall();
 }
 
-// int turnWhiteLight(int row, int column){
-//     bool extra = false;
-//     if (row > 16){
-//         row = row - 16;
-//         extra = true;
-//     }
-//     selectRow(row);
-//     set();
-//     int i;
-//     for (i = 0; i < 31; i++){
-//         clear();
-//     }
-//     set();
-//     for (i = 0; i < 31; i++){
-//         clear();
-//     }
-//     set();
-//
-//     for(i = 0; i< column; i++){
-//         clear();
-//     }
-//
-//      if (extra){
-//         int j;
-//         for (j = 0; j < 32*3; j++){
-//             clear();
-//         }
-//     }
-// }
+int resetPaddle(){
+    leftPaddle = 18;
+    rightPaddle = 18;
+    makePaddles();
+}
 
-// int turnRedLightOn(int row, int column){
-//     bool extra = false;
-//     if (row > 16){
-//         row = row - 16;
-//         extra = true;
-//     }
-//     selectRow(row);
-//     set();
-//     int i =0;
-//     for (i = 0; i < column; i++){
-//         clear();
-//     }
-//     if (extra){
-//         int j;
-//         for (j = 0; j < 32*3; j++){
-//             clear();
-//         }
-//     }
-// }
+int updateBall(){
+    ballXCoord += ballXVelo;
+    ballYCoord += ballYVelo;
+    board[ballXCoord - 1] |= 1 << ballYCoord;
+}
+
+int updateBoard(){
+    latch();
+    clearBoard();
+    int i = 0;
+    for (int i = 0; i < sizeof(board) / 2; i++){
+        uint32_t topRow = board[i];
+        uint32_t bottomRow = board[i + 16];
+        lightBoard(topRow,topRow,topRow,bottomRow,bottomRow,bottomRow);
+    }
+    unlatch();
+}
+
+int gameLoop(){
+    board[32] = {0};
+    updateBall(); //ball probably will need to be updated much less frequently
+    updatePaddles();
+    updateBoard();
+}
